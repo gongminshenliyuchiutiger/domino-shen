@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Domino Shen</title>
+  <!-- 載入繁體中文與現代無襯線字體 -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Outfit:wght@600;700;800&display=swap" rel="stylesheet" />
+  <!-- 全站統一使用 Font Awesome 6 圖示 -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css" crossorigin="anonymous" referrerpolicy="no-referrer" />
+  <link rel="stylesheet" href="css/style.css" />
+  <!-- Three.js 與模組匯入對應表 -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body data-theme="neon">
+  <!-- 全螢幕 3D 舞臺容器 -->
+  <div id="canvas-container" aria-label="3D 骨牌模擬舞臺"></div>
+
+  <!-- 拍照與錄影取景預覽範圍遮罩（可自行開關，不阻擋滑鼠與觸控操作） -->
+  <div id="capture-frame-overlay" class="capture-frame-overlay hidden" aria-hidden="true">
+    <div id="capture-frame-box" class="capture-frame-box">
+      <span class="frame-corner tl"></span>
+      <span class="frame-corner tr"></span>
+      <span class="frame-corner bl"></span>
+      <span class="frame-corner br"></span>
+      <span id="capture-frame-label" class="capture-frame-label">16:9 預覽範圍</span>
+      <!-- 照片／影片浮水印即時預覽 -->
+      <div id="capture-watermark-preview" class="capture-watermark-preview">
+        <span class="wm-fb-row">
+          <i class="fa-brands fa-facebook"></i>
+          <span>快樂鯉魚秋老虎</span>
+        </span>
+        <span class="wm-copy-row">Copyright © Liyuchiutiger Gongminshen</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 載入中遮罩 -->
+  <div id="loading-overlay" class="loading-overlay" role="status" aria-live="polite">
+    <div class="loading-card">
+      <div class="loading-spinner">
+        <i class="fa-solid fa-layer-group fa-beat-fade"></i>
+      </div>
+      <h2>Domino Shen</h2>
+      <p id="loading-status">正在初始化 3D 物理引擎與舞臺...</p>
+    </div>
+  </div>
+
+  <!-- 頂部浮動標題與核心播放列 -->
+  <header class="top-bar">
+    <div class="brand-group">
+      <button id="btn-toggle-panel" class="icon-btn mobile-panel-btn" title="開啟或收合控制面板" aria-label="開啟或收合控制面板">
+        <i class="fa-solid fa-sliders"></i>
+      </button>
+      <div class="brand-title">
+        <span class="brand-icon"><i class="fa-solid fa-cubes-stacked"></i></span>
+        <h1>Domino Shen</h1>
+      </div>
+    </div>
+
+    <!-- 中央主要動作控制列 -->
+    <div class="play-controls">
+      <button id="btn-topple-start" class="btn-primary" title="推倒起點骨牌 (空白鍵)">
+        <i class="fa-solid fa-play"></i>
+        <span>推倒開始</span>
+      </button>
+      <button id="btn-reset-stand" class="btn-glass" title="保留陣型並全部復原站立 (R)">
+        <i class="fa-solid fa-rotate-left"></i>
+        <span class="hide-xs">復原站立</span>
+      </button>
+      <button id="btn-undo-top" class="icon-btn hide-sm" title="復原上一步 (Ctrl+Z)" disabled>
+        <i class="fa-solid fa-arrow-rotate-left"></i>
+      </button>
+      <button id="btn-redo-top" class="icon-btn hide-sm" title="重做下一步 (Ctrl+Y)" disabled>
+        <i class="fa-solid fa-arrow-rotate-right"></i>
+      </button>
+      <div class="speed-group" role="group" aria-label="物理播放速度">
+        <button class="speed-btn" data-speed="0.25" title="0.25 倍超慢動作">0.25x</button>
+        <button class="speed-btn" data-speed="0.5" title="0.5 倍慢動作">0.5x</button>
+        <button class="speed-btn active" data-speed="1" title="1 倍正常速度">1x</button>
+      </div>
+    </div>
+
+    <!-- 右側鏡頭、拍攝、音效、主題與頁尾開關快捷列 -->
+    <div class="utility-controls">
+      <button id="btn-photo-top" class="icon-btn hide-sm" title="拍下目前預覽範圍照片 (PNG)">
+        <i class="fa-solid fa-camera"></i>
+      </button>
+      <button id="btn-record-top" class="icon-btn record-btn hide-sm" title="開始或停止錄影（含骨牌倒塌音效）">
+        <i class="fa-solid fa-circle-dot"></i>
+      </button>
+      <button id="btn-camera-follow" class="icon-btn hide-md" title="切換鏡頭自動追焦倒塌波前">
+        <i class="fa-solid fa-video"></i>
+      </button>
+      <button id="btn-camera-top" class="icon-btn" title="切換高空俯視（適合檢視圖片陣列）">
+        <i class="fa-solid fa-eye"></i>
+      </button>
+      <button id="btn-camera-reset" class="icon-btn hide-md" title="重設最佳觀察視角">
+        <i class="fa-solid fa-crosshairs"></i>
+      </button>
+      <button id="btn-sound-toggle" class="icon-btn active" title="開啟或關閉骨牌撞擊音效">
+        <i class="fa-solid fa-volume-high"></i>
+      </button>
+      <button id="btn-theme-cycle" class="icon-btn" title="切換 3D 舞臺氛圍（霓虹深空／極簡白棚／質感木桌）">
+        <i class="fa-solid fa-palette"></i>
+      </button>
+    </div>
+  </header>
+
+  <!-- 左側可收合核心操作面板（平板為抽屜、手機為底部抽屜） -->
+  <aside id="control-panel" class="control-panel" aria-label="骨牌創作與功能面板">
+    <div class="panel-drag-handle" id="panel-drag-handle">
+      <span class="handle-bar"></span>
+    </div>
+
+    <!-- 三大模式頁籤 -->
+    <nav class="mode-tabs" role="tablist">
+      <button class="mode-tab active" data-tab="presets" role="tab" aria-selected="true">
+        <i class="fa-solid fa-wand-magic-sparkles"></i>
+        <span>範例陣型</span>
+      </button>
+      <button class="mode-tab" data-tab="build" role="tab" aria-selected="false">
+        <i class="fa-solid fa-pen-ruler"></i>
+        <span>自己排</span>
+      </button>
+      <button class="mode-tab" data-tab="image" role="tab" aria-selected="false">
+        <i class="fa-solid fa-image"></i>
+        <span>圖片幫排</span>
+      </button>
+    </nav>
+
+    <div class="panel-body">
+      <!-- 分頁 1：預設範例陣型 -->
+      <section id="tab-presets" class="tab-content active" role="tabpanel">
+        <p class="section-hint">
+          <i class="fa-solid fa-circle-info"></i>
+          點選以下預設範例即可一鍵生成，按「推倒開始」或直接點擊場上骨牌體驗連鎖反應。
+        </p>
+        <div class="preset-grid" id="preset-grid">
+          <button class="preset-card active" data-preset="rainbow-line">
+            <span class="preset-icon"><i class="fa-solid fa-grip-lines"></i></span>
+            <span class="preset-info">
+              <strong>彩虹直線衝刺</strong>
+              <small>經典入門漸層長排</small>
+            </span>
+          </button>
+          <button class="preset-card" data-preset="s-curve">
+            <span class="preset-icon"><i class="fa-solid fa-bezier-curve"></i></span>
+            <span class="preset-info">
+              <strong>S 型流暢彎道</strong>
+              <small>滑順多彎曲率展示</small>
+            </span>
+          </button>
+          <button class="preset-card" data-preset="branch-tree">
+            <span class="preset-icon"><i class="fa-solid fa-code-branch"></i></span>
+            <span class="preset-info">
+              <strong>分叉連鎖樹</strong>
+              <small>一分為四同步齊爆</small>
+            </span>
+          </button>
+          <button class="preset-card" data-preset="spiral">
+            <span class="preset-icon"><i class="fa-solid fa-hurricane"></i></span>
+            <span class="preset-info">
+              <strong>黃金螺旋渦流</strong>
+              <small>由外向內旋轉收斂</small>
+            </span>
+          </button>
+          <button class="preset-card" data-preset="double-heart">
+            <span class="preset-icon"><i class="fa-solid fa-heart"></i></span>
+            <span class="preset-info">
+              <strong>雙線交會愛心</strong>
+              <small>左右分進頂端匯聚</small>
+            </span>
+          </button>
+          <button class="preset-card" data-preset="pixel-demo">
+            <span class="preset-icon"><i class="fa-solid fa-border-all"></i></span>
+            <span class="preset-info">
+              <strong>彩圖波浪示範</strong>
+              <small>免傳圖即看全倒畫作</small>
+            </span>
+          </button>
+        </div>
+
+        <div class="control-divider"></div>
+
+        <div class="quick-interaction-box">
+          <div class="field-label">
+            <span><i class="fa-solid fa-hand-pointer"></i> 舞臺互動模式</span>
+          </div>
+          <div class="tool-grid-3">
+            <button class="tool-chip active" data-tool="push" title="點擊骨牌推倒">
+              <i class="fa-solid fa-hand-point-right"></i>
+              <span>點擊推倒</span>
+            </button>
+            <button class="tool-chip" data-tool="ball" title="發射實體鋼珠撞擊">
+              <i class="fa-solid fa-bowling-ball"></i>
+              <span>鋼珠彈射</span>
+            </button>
+            <button class="tool-chip" data-tool="orbit" title="僅旋轉與縮放視角">
+              <i class="fa-solid fa-arrows-up-down-left-right"></i>
+              <span>視角移動</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 分頁 2：自由自己排 -->
+      <section id="tab-build" class="tab-content" role="tabpanel">
+        <div class="field-label">
+          <span><i class="fa-solid fa-toolbox"></i> 排牌與編輯工具</span>
+        </div>
+        <div class="tool-grid-4">
+          <button class="tool-chip" data-tool="brush" title="按住拖曳手繪曲線自動排骨牌">
+            <i class="fa-solid fa-paintbrush"></i>
+            <span>手繪排牌</span>
+          </button>
+          <button class="tool-chip" data-tool="single" title="單片精準擺放（Q/E 旋轉）">
+            <i class="fa-solid fa-cube"></i>
+            <span>單片擺放</span>
+          </button>
+          <button class="tool-chip" data-tool="line" title="拖曳起終點拉出筆直骨牌列">
+            <i class="fa-solid fa-slash"></i>
+            <span>直線排列</span>
+          </button>
+          <button class="tool-chip" data-tool="circle" title="拖曳圓心到半徑繪製骨牌圓環">
+            <i class="fa-regular fa-circle"></i>
+            <span>圓環排列</span>
+          </button>
+          <button class="tool-chip" data-tool="eraser" title="點擊或滑過移除骨牌">
+            <i class="fa-solid fa-eraser"></i>
+            <span>橡皮擦</span>
+          </button>
+          <button class="tool-chip" data-tool="push" title="切換回點擊推倒測試">
+            <i class="fa-solid fa-hand-point-right"></i>
+            <span>點擊推倒</span>
+          </button>
+          <button class="tool-chip" data-tool="ball" title="發射鋼珠測試撞擊">
+            <i class="fa-solid fa-bowling-ball"></i>
+            <span>鋼珠彈射</span>
+          </button>
+          <button class="tool-chip" data-tool="orbit" title="純移動旋轉鏡頭">
+            <i class="fa-solid fa-arrows-up-down-left-right"></i>
+            <span>視角移動</span>
+          </button>
+        </div>
+
+        <!-- 骨牌顏色與彩虹開關 -->
+        <div class="control-group">
+          <div class="field-label">
+            <span><i class="fa-solid fa-swatchbook"></i> 骨牌配色</span>
+            <label class="toggle-inline">
+              <input type="checkbox" id="chk-rainbow-brush" checked />
+              <span>彩虹漸層</span>
+            </label>
+          </div>
+          <div class="color-palette" id="color-palette">
+            <button class="swatch active" data-color="#ff3b6b" style="--swatch:#ff3b6b" title="霓虹粉紅"></button>
+            <button class="swatch" data-color="#ff9f1c" style="--swatch:#ff9f1c" title="活力琥珀"></button>
+            <button class="swatch" data-color="#ffd166" style="--swatch:#ffd166" title="暖陽金黃"></button>
+            <button class="swatch" data-color="#06d6a0" style="--swatch:#06d6a0" title="薄荷翡翠"></button>
+            <button class="swatch" data-color="#00bbf9" style="--swatch:#00bbf9" title="電光天藍"></button>
+            <button class="swatch" data-color="#8338ec" style="--swatch:#8338ec" title="幻彩紫羅蘭"></button>
+            <button class="swatch" data-color="#f8fafc" style="--swatch:#f8fafc" title="象牙純白"></button>
+            <label class="swatch custom-color-wrap" title="自訂任意顏色">
+              <i class="fa-solid fa-eye-dropper"></i>
+              <input type="color" id="input-custom-color" value="#00f5d4" />
+            </label>
+          </div>
+        </div>
+
+        <!-- 單片旋轉角度與間距 -->
+        <div class="control-group">
+          <div class="field-label">
+            <span><i class="fa-solid fa-compass"></i> 單片旋轉角度</span>
+            <span class="value-badge" id="val-angle">0°</span>
+          </div>
+          <input type="range" id="range-angle" min="0" max="355" step="5" value="0" />
+        </div>
+
+        <div class="control-group">
+          <div class="field-label">
+            <span><i class="fa-solid fa-arrows-left-right-to-line"></i> 自動排牌間距</span>
+            <span class="value-badge" id="val-spacing">0.58</span>
+          </div>
+          <input type="range" id="range-spacing" min="0.48" max="0.72" step="0.02" value="0.58" />
+        </div>
+
+        <!-- 編輯輔助按鈕 -->
+        <div class="action-row">
+          <button id="btn-undo" class="btn-glass flex-1" title="復原上一步 (Ctrl+Z)" disabled>
+            <i class="fa-solid fa-arrow-rotate-left"></i>
+            <span>復原</span>
+          </button>
+          <button id="btn-redo" class="btn-glass flex-1" title="重做 (Ctrl+Y)" disabled>
+            <i class="fa-solid fa-arrow-rotate-right"></i>
+            <span>重做</span>
+          </button>
+          <button id="btn-clear-all" class="btn-danger flex-1" title="清空場上全部骨牌">
+            <i class="fa-solid fa-trash-can"></i>
+            <span>清空</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- 分頁 3：上傳圖片幫忙排 -->
+      <section id="tab-image" class="tab-content" role="tabpanel">
+        <div id="image-dropzone" class="dropzone" tabindex="0" role="button" aria-label="點擊或拖放圖片檔案">
+          <input type="file" id="input-image-file" accept="image/png,image/jpeg,image/webp,image/svg+xml,image/gif" hidden />
+          <div class="dropzone-placeholder" id="dropzone-placeholder">
+            <i class="fa-solid fa-cloud-arrow-up"></i>
+            <strong>點擊上傳或拖放圖片</strong>
+            <small>支援 PNG / JPG / WebP / SVG，自動轉換彩色 3D 骨牌牆</small>
+          </div>
+          <div class="dropzone-preview hidden" id="dropzone-preview">
+            <canvas id="image-preview-canvas"></canvas>
+            <div class="preview-meta">
+              <span id="preview-filename">尚未選擇檔案</span>
+              <span id="preview-count-badge" class="count-pill"><i class="fa-solid fa-cubes"></i> 預估 0 片</span>
+            </div>
+            <button id="btn-reupload" class="btn-mini" type="button">
+              <i class="fa-solid fa-arrow-up-from-bracket"></i> 更換圖片
+            </button>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <div class="field-label">
+            <span><i class="fa-solid fa-table-cells"></i> 圖片橫向解析度（骨牌欄數）</span>
+            <span class="value-badge" id="val-img-cols">28 欄</span>
+          </div>
+          <input type="range" id="range-img-cols" min="12" max="46" step="2" value="28" />
+          <div class="preset-chips">
+            <button class="mini-chip" data-img-cols="18">精簡流暢</button>
+            <button class="mini-chip active" data-img-cols="28">標準細緻</button>
+            <button class="mini-chip" data-img-cols="40">高畫質大陣</button>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <div class="field-label">
+            <span><i class="fa-solid fa-route"></i> 自動連倒排陣方式</span>
+          </div>
+          <div class="tool-grid-2">
+            <button class="layout-chip active" data-img-layout="wave">
+              <i class="fa-solid fa-water"></i>
+              <span>波浪引信齊倒</span>
+            </button>
+            <button class="layout-chip" data-img-layout="snake">
+              <i class="fa-solid fa-wave-square"></i>
+              <span>蛇形一筆連倒</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="control-group checkbox-stack">
+          <label class="toggle-row">
+            <span><i class="fa-solid fa-fill-drip"></i> 透明／白底改以淡色畫布補齊（確保 100% 物理連倒）</span>
+            <input type="checkbox" id="chk-fill-bg" checked />
+          </label>
+          <label class="toggle-row">
+            <span><i class="fa-solid fa-droplet"></i> 略過純白背景（僅去背主體）</span>
+            <input type="checkbox" id="chk-skip-white" />
+          </label>
+          <label class="toggle-row">
+            <span><i class="fa-solid fa-sun"></i> 色彩鮮豔增強</span>
+            <input type="checkbox" id="chk-vivid-color" checked />
+          </label>
+        </div>
+
+        <button id="btn-generate-image" class="btn-primary full-width" disabled>
+          <i class="fa-solid fa-wand-sparkles"></i>
+          <span>自動幫我排骨牌</span>
+        </button>
+      </section>
+
+      <!-- 共用底部：拍攝、錄影與預覽取景框控制 -->
+      <div class="control-divider panel-section-sep"></div>
+      <section class="capture-studio-box" aria-label="拍攝與錄影控制">
+        <div class="field-label">
+          <span><i class="fa-solid fa-clapperboard"></i> 拍照・錄影與預覽範圍</span>
+          <button id="btn-toggle-frame" class="btn-mini-toggle" type="button" title="顯示或隱藏取景預覽框">
+            <i class="fa-solid fa-crop-simple"></i>
+            <span>顯示框線</span>
+          </button>
+        </div>
+
+        <div class="ratio-chips" role="group" aria-label="取景範圍比例">
+          <button class="mini-chip active" data-capture-ratio="16:9">16:9</button>
+          <button class="mini-chip" data-capture-ratio="9:16">9:16</button>
+          <button class="mini-chip" data-capture-ratio="1:1">1:1</button>
+          <button class="mini-chip" data-capture-ratio="full">全畫面</button>
+        </div>
+
+        <div class="action-row">
+          <button id="btn-photo-panel" class="btn-glass flex-1" title="拍照下載 PNG">
+            <i class="fa-solid fa-camera"></i>
+            <span>拍照</span>
+          </button>
+          <button id="btn-record-panel" class="btn-glass flex-1 record-btn-panel" title="開始或停止錄影">
+            <i class="fa-solid fa-circle-dot"></i>
+            <span id="record-panel-label">錄影</span>
+          </button>
+        </div>
+
+        <label class="toggle-row watermark-toggle-row">
+          <span><i class="fa-brands fa-facebook"></i> 照片／影片顯示粉專與版權浮水印</span>
+          <input type="checkbox" id="chk-capture-watermark" checked />
+        </label>
+      </section>
+    </div>
+  </aside>
+
+  <!-- 手機與平板快速模式指示浮動膠囊 -->
+  <div class="floating-tool-pill" id="floating-tool-pill">
+    <button class="pill-btn active" data-quick-tool="orbit" title="旋轉縮放視角">
+      <i class="fa-solid fa-arrows-up-down-left-right"></i>
+      <span>視角</span>
+    </button>
+    <button class="pill-btn" data-quick-tool="push" title="點擊推倒骨牌">
+      <i class="fa-solid fa-hand-point-right"></i>
+      <span>推倒</span>
+    </button>
+    <button class="pill-btn" data-quick-tool="brush" title="手繪自動排牌">
+      <i class="fa-solid fa-paintbrush"></i>
+      <span>排牌</span>
+    </button>
+    <button class="pill-btn" data-quick-tool="ball" title="發射鋼珠">
+      <i class="fa-solid fa-bowling-ball"></i>
+      <span>鋼珠</span>
+    </button>
+  </div>
+
+  <!-- 右下角即時統計與進度卡片 -->
+  <div class="stats-hud" aria-live="polite">
+    <div class="stat-item">
+      <i class="fa-solid fa-layer-group"></i>
+      <div>
+        <small>總骨牌數</small>
+        <strong id="stat-total">0</strong>
+      </div>
+    </div>
+    <div class="stat-sep"></div>
+    <div class="stat-item">
+      <i class="fa-solid fa-person-falling-burst"></i>
+      <div>
+        <small>已倒塌</small>
+        <strong id="stat-fallen">0</strong>
+      </div>
+    </div>
+    <div class="stat-progress-wrap">
+      <div class="stat-progress-bar" id="stat-progress-bar"></div>
+    </div>
+  </div>
+
+  <!-- 提示吐司訊息容器 -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <!-- 網頁左下角可拖曳霓虹發光抖動吉祥物 -->
+  <div id="mascot-widget" class="mascot-widget" title="拖曳我到任何地方！">
+    <img id="mascot-img" src="image/LiyuChillGuy.svg" alt="LiyuChillGuy 吉祥物" draggable="false" />
+    <span class="mascot-hint"><i class="fa-solid fa-up-down-left-right"></i></span>
+  </div>
+
+  <!-- 頁面下方頁尾：上方 FB 粉絲專頁連結，下方版權宣告 -->
+  <footer id="site-footer" class="site-footer">
+    <a
+      href="https://www.facebook.com/happyliyuchilltiger/"
+      target="_blank"
+      rel="noopener noreferrer"
+      class="fb-fanpage-link"
+      aria-label="前往快樂鯉魚秋老虎 Facebook 粉絲專頁"
+    >
+      <i class="fa-brands fa-facebook"></i>
+      <span>快樂鯉魚秋老虎</span>
+    </a>
+    <p class="copyright-text">Copyright © Liyuchiutiger Gongminshen</p>
+  </footer>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
