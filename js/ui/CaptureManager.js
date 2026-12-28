@@ -23,9 +23,11 @@ export class CaptureManager {
 
     this.frameVisible = false;
     this.aspectKey = '16:9';
-    this.showWatermark = true;
+    this.showFbWatermark = true;
+    this.showCopyWatermark = true;
 
     this.isRecording = false;
+    this.isCountingDown = false;
     this.recorder = null;
     this.recordedChunks = [];
     this.recordTimer = null;
@@ -33,8 +35,11 @@ export class CaptureManager {
     this.captureCanvas = document.createElement('canvas');
     this.captureCtx = this.captureCanvas.getContext('2d');
     this.drawLoopId = null;
+    this.pendingModalConfirm = null;
+    this.previewObjectUrl = null;
 
     this._cacheElements();
+    this._bindModalEvents();
     this._bindResize();
   }
 
@@ -43,16 +48,259 @@ export class CaptureManager {
     this.frameBox = document.getElementById('capture-frame-box');
     this.frameLabel = document.getElementById('capture-frame-label');
     this.watermarkPreview = document.getElementById('capture-watermark-preview');
+    this.wmFbPreview = document.getElementById('wm-fb-preview');
+    this.wmCopyPreview = document.getElementById('wm-copy-preview');
     this.ratioBtns = document.querySelectorAll('[data-capture-ratio]');
+
+    // 確認彈窗與倒數元件
+    this.modal = document.getElementById('capture-modal');
+    this.modalIcon = document.getElementById('capture-modal-icon');
+    this.modalTitleText = document.getElementById('capture-modal-title-text');
+    this.modalPhoto = document.getElementById('modal-photo-preview');
+    this.modalVideo = document.getElementById('modal-video-preview');
+    this.modalInfo = document.getElementById('modal-info-box');
+    this.modalAdjustControls = document.getElementById('modal-adjust-controls');
+    this.modalRatioBtns = document.querySelectorAll('[data-modal-ratio]');
+    this.modalChkWmFb = document.getElementById('modal-chk-wm-fb');
+    this.modalChkWmCopy = document.getElementById('modal-chk-wm-copy');
+    this.modalSoundRow = document.getElementById('modal-sound-row');
+    this.modalChkSound = document.getElementById('modal-chk-sound');
+    this.modalCountdownRow = document.getElementById('modal-countdown-row');
+    this.chkRecordCountdown = document.getElementById('chk-record-countdown');
+
+    this.panelChkWmFb = document.getElementById('chk-wm-fb');
+    this.panelChkWmCopy = document.getElementById('chk-wm-copy');
+    this.btnToggleFrame = document.getElementById('btn-toggle-frame');
+
+    // 不遮擋 3D 畫面的浮動取景範圍調整列
+    this.dock = document.getElementById('capture-dock');
+    this.dockTitle = document.getElementById('capture-dock-title');
+    this.dockRatioBtns = document.querySelectorAll('[data-dock-ratio]');
+    this.dockChkWmFb = document.getElementById('dock-chk-wm-fb');
+    this.dockChkWmCopy = document.getElementById('dock-chk-wm-copy');
+    this.dockCountdownWrap = document.getElementById('dock-countdown-wrap');
+    this.dockChkCountdown = document.getElementById('dock-chk-countdown');
+    this.btnDockCancel = document.getElementById('btn-dock-cancel');
+    this.btnDockConfirm = document.getElementById('btn-dock-confirm');
+    this.btnDockConfirmIcon = document.getElementById('btn-dock-confirm-icon');
+    this.btnDockConfirmText = document.getElementById('btn-dock-confirm-text');
+
+    this.dockMode = null; // 'photo' | 'record'
+    this.activeModalMode = null; // 'photo' | 'record-setup' | 'video-done'
+    this.latestPhotoBlob = null;
+    this.btnModalClose = document.getElementById('btn-modal-close');
+    this.btnModalCancel = document.getElementById('btn-modal-cancel');
+    this.btnModalCancelText = document.getElementById('btn-modal-cancel-text');
+    this.btnModalConfirm = document.getElementById('btn-modal-confirm');
+    this.btnModalConfirmIcon = document.getElementById('btn-modal-confirm-icon');
+    this.btnModalConfirmText = document.getElementById('btn-modal-confirm-text');
+    this.countdownOverlay = document.getElementById('countdown-overlay');
+    this.countdownNumber = document.getElementById('countdown-number');
+  }
+
+  _bindModalEvents() {
+    this.btnModalClose?.addEventListener('click', () => this.closeModal());
+    this.btnModalCancel?.addEventListener('click', () => this.closeModal());
+    this.btnModalConfirm?.addEventListener('click', () => {
+      const fn = this.pendingModalConfirm;
+      this.closeModal();
+      if (fn) fn();
+    });
+    this.modal?.addEventListener('click', (e) => {
+      if (e.target === this.modal) this.closeModal();
+    });
+
+    // 彈窗內直接切換比例並即時重繪預覽
+    this.modalRatioBtns?.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.setAspectRatio(btn.dataset.modalRatio);
+        this._refreshModalPreview();
+      });
+    });
+
+    // 彈窗內直接切換 FB／版權浮水印並同步左側面板
+    this.modalChkWmFb?.addEventListener('change', (e) => {
+      this.setShowFbWatermark(e.target.checked);
+      if (this.panelChkWmFb) this.panelChkWmFb.checked = e.target.checked;
+      this._refreshModalPreview();
+    });
+    this.modalChkWmCopy?.addEventListener('change', (e) => {
+      this.setShowCopyWatermark(e.target.checked);
+      if (this.panelChkWmCopy) this.panelChkWmCopy.checked = e.target.checked;
+      this._refreshModalPreview();
+    });
+    this.modalChkSound?.addEventListener('change', (e) => {
+      this.soundManager?.setEnabled(e.target.checked);
+      const topSoundBtn = document.getElementById('btn-sound-toggle');
+      if (topSoundBtn) {
+        topSoundBtn.classList.toggle('active', e.target.checked);
+        const icon = topSoundBtn.querySelector('i');
+        if (icon) icon.className = e.target.checked ? 'fa-solid fa-volume-high' : 'fa-solid fa-volume-xmark';
+      }
+      this._refreshModalPreview();
+    });
+
+    // 浮動取景範圍預覽調整列事件
+    this.dockRatioBtns?.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.setAspectRatio(btn.dataset.dockRatio);
+      });
+    });
+    this.dockChkWmFb?.addEventListener('change', (e) => {
+      this.setShowFbWatermark(e.target.checked);
+      if (this.panelChkWmFb) this.panelChkWmFb.checked = e.target.checked;
+    });
+    this.dockChkWmCopy?.addEventListener('change', (e) => {
+      this.setShowCopyWatermark(e.target.checked);
+      if (this.panelChkWmCopy) this.panelChkWmCopy.checked = e.target.checked;
+    });
+    this.btnDockCancel?.addEventListener('click', () => this.closeDock(true));
+    this.btnDockConfirm?.addEventListener('click', () => this._confirmFromDock());
+  }
+
+  _syncDockControls() {
+    this.dockRatioBtns?.forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.dockRatio === this.aspectKey);
+    });
+    if (this.dockChkWmFb) this.dockChkWmFb.checked = this.showFbWatermark;
+    if (this.dockChkWmCopy) this.dockChkWmCopy.checked = this.showCopyWatermark;
+  }
+
+  openDock(mode) {
+    this.dockMode = mode;
+    this._syncDockControls();
+    this.toggleFrame(true);
+    document.body.classList.add('capture-preview-active');
+    this._layoutFrameBox();
+    if (this.btnToggleFrame) {
+      this.btnToggleFrame.classList.add('active');
+      const label = this.btnToggleFrame.querySelector('span');
+      if (label) label.textContent = '隱藏框線';
+    }
+
+    if (mode === 'photo') {
+      this.dockTitle.innerHTML = '<i class="fa-solid fa-camera"></i><span>拍照範圍預覽</span>';
+      this.dockCountdownWrap?.classList.add('hidden');
+      this.btnDockConfirmIcon.className = 'fa-solid fa-camera';
+      this.btnDockConfirmText.textContent = '拍下照片';
+      this.onToast?.('fa-solid fa-crop-simple', '已開啟拍照範圍預覽！可自由轉動鏡頭與調整比例');
+    } else {
+      this.dockTitle.innerHTML = '<i class="fa-solid fa-circle-dot"></i><span>錄影範圍預覽</span>';
+      this.dockCountdownWrap?.classList.remove('hidden');
+      this.btnDockConfirmIcon.className = 'fa-solid fa-circle-dot';
+      this.btnDockConfirmText.textContent = '開始錄影';
+      this.onToast?.('fa-solid fa-crop-simple', '已開啟錄影範圍預覽！可自由轉動鏡頭對好構圖');
+    }
+
+    this.dock?.classList.remove('hidden');
+  }
+
+  closeDock(hideFrame = false) {
+    this.dockMode = null;
+    this.dock?.classList.add('hidden');
+    document.body.classList.remove('capture-preview-active');
+    if (hideFrame) {
+      this.toggleFrame(false);
+      if (this.btnToggleFrame) {
+        this.btnToggleFrame.classList.remove('active');
+        const label = this.btnToggleFrame.querySelector('span');
+        if (label) label.textContent = '顯示框線';
+      }
+    }
+  }
+
+  _confirmFromDock() {
+    const mode = this.dockMode;
+    this.closeDock(false);
+    if (mode === 'photo') {
+      this._captureAndDownloadPhoto();
+    } else if (mode === 'record') {
+      const useCountdown = Boolean(this.dockChkCountdown?.checked);
+      if (useCountdown) {
+        this._runCountdownThenRecord();
+      } else {
+        this.startRecording();
+      }
+    }
+  }
+
+  _captureAndDownloadPhoto() {
+    try {
+      this.sceneManager.renderNow();
+      this._blitToCaptureCanvas();
+      this.captureCanvas.toBlob((blob) => {
+        if (!blob) {
+          this.onToast?.('fa-solid fa-circle-exclamation', '拍照失敗，請再試一次');
+          return;
+        }
+        const filename = `${this._timestampName()}.png`;
+        this._downloadBlob(blob, filename);
+        this.onToast?.('fa-solid fa-camera', `已拍下照片並下載：${filename}`);
+      }, 'image/png');
+    } catch (err) {
+      console.error('拍照失敗：', err);
+      this.onToast?.('fa-solid fa-circle-exclamation', '瀏覽器不支援此截圖操作');
+    }
+  }
+
+  _syncModalAdjustControls() {
+    this.modalRatioBtns?.forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.modalRatio === this.aspectKey);
+    });
+    if (this.modalChkWmFb) this.modalChkWmFb.checked = this.showFbWatermark;
+    if (this.modalChkWmCopy) this.modalChkWmCopy.checked = this.showCopyWatermark;
+    if (this.modalChkSound) this.modalChkSound.checked = Boolean(this.soundManager?.enabled);
+  }
+
+  _refreshModalPreview() {
+    if (this.activeModalMode === 'photo') {
+      this._renderPhotoModalPreview();
+    } else if (this.activeModalMode === 'record-setup') {
+      this._renderRecordSetupInfo();
+    }
+  }
+
+  closeModal() {
+    this.pendingModalConfirm = null;
+    if (this.modalVideo) {
+      this.modalVideo.pause();
+      this.modalVideo.src = '';
+    }
+    if (this.previewObjectUrl) {
+      URL.revokeObjectURL(this.previewObjectUrl);
+      this.previewObjectUrl = null;
+    }
+    this.modal?.classList.add('hidden');
   }
 
   /**
-   * 設定是否於拍出的照片與錄製的影片上顯示 FB 粉專與版權浮水印
+   * 獨立控制照片／影片是否顯示 FB 粉專浮水印
    */
-  setShowWatermark(flag) {
-    this.showWatermark = Boolean(flag);
+  setShowFbWatermark(flag) {
+    this.showFbWatermark = Boolean(flag);
+    this._syncWatermarkPreview();
+  }
+
+  /**
+   * 獨立控制照片／影片是否顯示版權宣告浮水印
+   */
+  setShowCopyWatermark(flag) {
+    this.showCopyWatermark = Boolean(flag);
+    this._syncWatermarkPreview();
+  }
+
+  _syncWatermarkPreview() {
+    if (this.wmFbPreview) {
+      this.wmFbPreview.classList.toggle('hidden', !this.showFbWatermark);
+    }
+    if (this.wmCopyPreview) {
+      this.wmCopyPreview.classList.toggle('hidden', !this.showCopyWatermark);
+    }
     if (this.watermarkPreview) {
-      this.watermarkPreview.classList.toggle('hidden', !this.showWatermark);
+      this.watermarkPreview.classList.toggle(
+        'hidden',
+        !this.showFbWatermark && !this.showCopyWatermark
+      );
     }
   }
 
@@ -82,6 +330,12 @@ export class CaptureManager {
     this.ratioBtns.forEach((b) => {
       b.classList.toggle('active', b.dataset.captureRatio === ratioKey);
     });
+    this.modalRatioBtns?.forEach((b) => {
+      b.classList.toggle('active', b.dataset.modalRatio === ratioKey);
+    });
+    this.dockRatioBtns?.forEach((b) => {
+      b.classList.toggle('active', b.dataset.dockRatio === ratioKey);
+    });
     if (this.frameLabel) {
       this.frameLabel.textContent = ratioKey === 'full' ? '全畫面取景' : `${ratioKey} 預覽範圍`;
     }
@@ -102,9 +356,10 @@ export class CaptureManager {
       return { left: 0, top: 0, width: vw, height: vh };
     }
 
-    // 留出頂部與底部工具列的安全空間，方便預覽
-    const safeTop = vw <= 768 ? 116 : 96;
-    const safeBottom = vw <= 768 ? 82 : 84;
+    // 留出頂部與底部工具列的安全空間（若浮動拍攝調整列開啟，則多預留高度避免遮擋取景框與浮水印）
+    const safeTop = vw <= 768 ? 116 : 92;
+    const dockExtra = this.dockMode ? (vw <= 768 ? 128 : 96) : 0;
+    const safeBottom = (vw <= 768 ? 80 : 82) + dockExtra;
     const safeSide = vw <= 768 ? 16 : 36;
     const maxW = Math.max(120, vw - safeSide * 2);
     const maxH = Math.max(120, vh - safeTop - safeBottom);
@@ -173,81 +428,80 @@ export class CaptureManager {
       this.captureCanvas.height
     );
 
-    if (this.showWatermark) {
+    if (this.showFbWatermark || this.showCopyWatermark) {
       this._drawWatermark(this.captureCtx, this.captureCanvas.width, this.captureCanvas.height);
     }
   }
 
   /**
-   * 於輸出照片或影片底部中央繪製高清晰度向量浮水印（FB 圖示＋快樂鯉魚秋老虎＋Copyright）
+   * 於輸出照片或影片底部中央繪製無黑框高清晰度浮水印（FB 粉專與版權可各自獨立顯示）
    */
   _drawWatermark(ctx, cw, ch) {
+    const isLightTheme = document.body.dataset.theme === 'studio';
     const base = Math.min(cw, ch);
-    const scale = Math.max(0.65, Math.min(1.6, base / 720));
+    const scale = Math.max(0.68, Math.min(1.65, base / 720));
 
-    const fbFontPx = Math.round(18 * scale);
-    const copyFontPx = Math.round(14 * scale);
-    const iconRadius = Math.round(10 * scale);
-    const padX = Math.round(18 * scale);
-    const padY = Math.round(9 * scale);
-    const gapRow = Math.round(5 * scale);
-    const iconGap = Math.round(7 * scale);
-    const bottomMargin = Math.round(18 * scale);
+    const fbFontPx = Math.round(19 * scale);
+    const copyFontPx = Math.round(15 * scale);
+    const iconRadius = Math.round(10.5 * scale);
+    const gapRow = Math.round(6 * scale);
+    const iconGap = Math.round(8 * scale);
+    const bottomMargin = Math.round(20 * scale);
 
     ctx.save();
     ctx.textBaseline = 'middle';
 
-    const fbText = '快樂鯉魚秋老虎';
-    const copyText = 'Copyright © Liyuchiutiger Gongminshen';
+    // 無黑框設計：改以柔和文字陰影確保任何舞臺背景皆清晰俐落
+    ctx.shadowColor = isLightTheme ? 'rgba(255, 255, 255, 0.92)' : 'rgba(0, 0, 0, 0.78)';
+    ctx.shadowBlur = Math.round(6 * scale);
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = Math.round(2 * scale);
 
-    ctx.font = `700 ${fbFontPx}px "Noto Sans TC", sans-serif`;
-    const fbTextW = ctx.measureText(fbText).width;
-    const fbRowW = iconRadius * 2 + iconGap + fbTextW;
+    let currentBottomY = ch - bottomMargin;
 
-    ctx.font = `500 ${copyFontPx}px "Outfit", "Noto Sans TC", sans-serif`;
-    const copyTextW = ctx.measureText(copyText).width;
+    // 第二列：Copyright © Liyuchiutiger Gongminshen（獨立開關）
+    if (this.showCopyWatermark) {
+      const copyCenterY = currentBottomY - copyFontPx * 0.5;
+      ctx.textAlign = 'center';
+      ctx.font = `600 ${copyFontPx}px "Outfit", "Noto Sans TC", sans-serif`;
+      ctx.fillStyle = isLightTheme ? '#0f172a' : 'rgba(255, 255, 255, 0.95)';
+      ctx.fillText('Copyright © Liyuchiutiger Gongminshen', cw * 0.5, copyCenterY);
+      currentBottomY -= copyFontPx + gapRow;
+    }
 
-    const boxW = Math.max(fbRowW, copyTextW) + padX * 2;
-    const boxH = padY * 2 + Math.max(iconRadius * 2, fbFontPx) + gapRow + copyFontPx;
-    const boxX = (cw - boxW) * 0.5;
-    const boxY = ch - boxH - bottomMargin;
-    const radius = Math.round(12 * scale);
+    // 第一列：Facebook 藍色圓形 f 圖示 + 快樂鯉魚秋老虎（獨立開關）
+    if (this.showFbWatermark) {
+      const fbText = '快樂鯉魚秋老虎';
+      const rowH = Math.max(iconRadius * 2, fbFontPx);
+      const fbCenterY = currentBottomY - rowH * 0.5;
 
-    // 柔和半透明圓角襯底膠囊（確保亮暗舞臺皆清晰易讀）
-    ctx.fillStyle = 'rgba(7, 11, 20, 0.58)';
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
-    ctx.lineWidth = Math.max(1, scale);
-    ctx.beginPath();
-    ctx.roundRect(boxX, boxY, boxW, boxH, radius);
-    ctx.fill();
-    ctx.stroke();
+      ctx.font = `700 ${fbFontPx}px "Noto Sans TC", sans-serif`;
+      const fbTextW = ctx.measureText(fbText).width;
+      const fbRowW = iconRadius * 2 + iconGap + fbTextW;
+      const startX = (cw - fbRowW) * 0.5;
+      const iconCx = startX + iconRadius;
 
-    // 第一列：Facebook 藍色圓形 f 圖示 + 快樂鯉魚秋老虎
-    const row1CenterY = boxY + padY + Math.max(iconRadius * 2, fbFontPx) * 0.5;
-    const row1StartX = (cw - fbRowW) * 0.5;
-    const iconCx = row1StartX + iconRadius;
+      // 繪製 FB 圓形藍底
+      ctx.fillStyle = '#1877f2';
+      ctx.beginPath();
+      ctx.arc(iconCx, fbCenterY, iconRadius, 0, Math.PI * 2);
+      ctx.fill();
 
-    ctx.fillStyle = '#1877f2';
-    ctx.beginPath();
-    ctx.arc(iconCx, row1CenterY, iconRadius, 0, Math.PI * 2);
-    ctx.fill();
+      // 白色 f 字標（關閉陰影保持圖標銳利）
+      ctx.save();
+      ctx.shadowColor = 'transparent';
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `900 ${Math.round(iconRadius * 1.48)}px Arial, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.fillText('f', iconCx + Math.round(0.6 * scale), fbCenterY + Math.round(1.6 * scale));
+      ctx.restore();
 
-    ctx.fillStyle = '#ffffff';
-    ctx.font = `900 ${Math.round(iconRadius * 1.48)}px Arial, sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.fillText('f', iconCx + Math.round(0.6 * scale), row1CenterY + Math.round(1.6 * scale));
-
-    ctx.textAlign = 'left';
-    ctx.font = `700 ${fbFontPx}px "Noto Sans TC", sans-serif`;
-    ctx.fillStyle = '#f8fafc';
-    ctx.fillText(fbText, row1StartX + iconRadius * 2 + iconGap, row1CenterY + Math.round(0.5 * scale));
-
-    // 第二列：Copyright © Liyuchiutiger Gongminshen
-    const row2CenterY = boxY + padY + Math.max(iconRadius * 2, fbFontPx) + gapRow + copyFontPx * 0.5;
-    ctx.textAlign = 'center';
-    ctx.font = `500 ${copyFontPx}px "Outfit", "Noto Sans TC", sans-serif`;
-    ctx.fillStyle = 'rgba(226, 232, 240, 0.92)';
-    ctx.fillText(copyText, cw * 0.5, row2CenterY);
+      ctx.textAlign = 'left';
+      ctx.font = `700 ${fbFontPx}px "Noto Sans TC", sans-serif`;
+      ctx.fillStyle = isLightTheme ? '#0f172a' : '#ffffff';
+      ctx.fillText(fbText, startX + iconRadius * 2 + iconGap, fbCenterY + Math.round(0.5 * scale));
+    }
 
     ctx.restore();
   }
@@ -269,39 +523,82 @@ export class CaptureManager {
     setTimeout(() => URL.revokeObjectURL(url), 4000);
   }
 
-  /**
-   * 立即拍攝目前取景範圍的高畫質 PNG 照片
-   */
-  takePhoto() {
-    try {
-      // 同步強制渲染當幀，確保 preserveDrawingBuffer:false 下絕不會截到黑畫面
-      this.sceneManager.renderNow();
-      this._blitToCaptureCanvas();
+  _renderPhotoModalPreview() {
+    this.sceneManager.renderNow();
+    this._blitToCaptureCanvas();
 
-      this.captureCanvas.toBlob((blob) => {
-        if (!blob) {
-          this.onToast?.('fa-solid fa-circle-exclamation', '拍照失敗，請再試一次');
-          return;
-        }
-        const filename = `${this._timestampName()}.png`;
-        this._downloadBlob(blob, filename);
-        this.onToast?.('fa-solid fa-camera', `已拍下高畫質照片：${filename}`);
-      }, 'image/png');
-    } catch (err) {
-      console.error('拍照失敗：', err);
-      this.onToast?.('fa-solid fa-circle-exclamation', '瀏覽器不支援此截圖操作');
-    }
+    this.captureCanvas.toBlob((blob) => {
+      if (!blob) return;
+      this.latestPhotoBlob = blob;
+      if (this.previewObjectUrl) URL.revokeObjectURL(this.previewObjectUrl);
+      this.previewObjectUrl = URL.createObjectURL(blob);
+      this.modalPhoto.src = this.previewObjectUrl;
+      if (this.activeModalMode === 'photo') {
+        this.modalInfo.innerHTML =
+          `調整上方比例或浮水印即可<strong>即時預覽效果</strong>。<br/><strong>比例：</strong>${this.aspectKey === 'full' ? '全畫面' : this.aspectKey}　<strong>尺寸：</strong>${this.captureCanvas.width} × ${this.captureCanvas.height}`;
+      }
+    }, 'image/png');
+  }
+
+  _renderRecordSetupInfo() {
+    const ratioLabel = this.aspectKey === 'full' ? '全畫面' : this.aspectKey;
+    const soundLabel = this.soundManager?.enabled ? '開啟（收錄骨牌倒塌音效）' : '靜音';
+    this.modalInfo.innerHTML =
+      `請先確認預覽範圍與設定，確認後即可開始錄影：<br/>` +
+      `<strong>錄影範圍：</strong>${ratioLabel}　<strong>音效：</strong>${soundLabel}`;
   }
 
   /**
-   * 切換開始／停止錄影（含骨牌倒塌音軌）
+   * 按下「拍照」時直接跳出 3D 取景範圍預覽框＋浮動調整列，不擋畫面方便旋轉鏡頭構圖
+   */
+  requestPhoto() {
+    this.openDock('photo');
+  }
+
+  /**
+   * 切換錄影：未錄影時先跳出 3D 錄影範圍預覽框＋浮動調整列；錄影中則直接停止並跳出試看下載視窗
    */
   toggleRecording() {
+    if (this.isCountingDown) return;
     if (this.isRecording) {
       this.stopRecording();
     } else {
-      this.startRecording();
+      this.requestStartRecording();
     }
+  }
+
+  requestStartRecording() {
+    if (typeof MediaRecorder === 'undefined') {
+      this.onToast?.('fa-solid fa-circle-exclamation', '目前瀏覽器不支援內建錄影功能');
+      return;
+    }
+    this.openDock('record');
+  }
+
+  _runCountdownThenRecord() {
+    this.isCountingDown = true;
+    let num = 3;
+    this.countdownOverlay.classList.remove('hidden');
+
+    const tick = () => {
+      this.countdownNumber.textContent = String(num);
+      // 重新觸發彈跳動畫
+      this.countdownNumber.style.animation = 'none';
+      void this.countdownNumber.offsetWidth;
+      this.countdownNumber.style.animation = '';
+
+      if (num <= 1) {
+        setTimeout(() => {
+          this.countdownOverlay.classList.add('hidden');
+          this.isCountingDown = false;
+          this.startRecording();
+        }, 780);
+      } else {
+        num--;
+        setTimeout(tick, 850);
+      }
+    };
+    tick();
   }
 
   startRecording() {
@@ -359,9 +656,32 @@ export class CaptureManager {
     this.recorder.onstop = () => {
       const blob = new Blob(this.recordedChunks, { type: selectedMime || 'video/webm' });
       const filename = `${this._timestampName()}.webm`;
-      this._downloadBlob(blob, filename);
-      this.onToast?.('fa-solid fa-clapperboard', `錄影已完成並下載：${filename}`);
       this.recordedChunks = [];
+
+      // 錄影結束後先提供試看預覽並詢問是否下載
+      if (this.previewObjectUrl) URL.revokeObjectURL(this.previewObjectUrl);
+      this.previewObjectUrl = URL.createObjectURL(blob);
+
+      this.activeModalMode = 'video-done';
+      this.modalIcon.className = 'fa-solid fa-clapperboard';
+      this.modalTitleText.textContent = '錄影完成！是否下載影片？';
+      this.modalPhoto.classList.add('hidden');
+      this.modalAdjustControls?.classList.add('hidden');
+      this.modalCountdownRow.classList.add('hidden');
+      this.modalVideo.src = this.previewObjectUrl;
+      this.modalVideo.classList.remove('hidden');
+      const mb = (blob.size / (1024 * 1024)).toFixed(2);
+      this.modalInfo.innerHTML =
+        `您可以先在上方試看剛錄好的骨牌影片。<br/><strong>檔案大小：</strong>約 ${mb} MB`;
+      this.btnModalCancelText.textContent = '捨棄';
+      this.btnModalConfirmIcon.className = 'fa-solid fa-download';
+      this.btnModalConfirmText.textContent = '下載影片';
+
+      this.pendingModalConfirm = () => {
+        this._downloadBlob(blob, filename);
+        this.onToast?.('fa-solid fa-clapperboard', `已下載影片：${filename}`);
+      };
+      this.modal.classList.remove('hidden');
     };
 
     this.recorder.start(200);

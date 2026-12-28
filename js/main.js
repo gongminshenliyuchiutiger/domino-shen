@@ -80,7 +80,8 @@ class DominoApp {
       btnPhotoPanel: document.getElementById('btn-photo-panel'),
       btnRecordPanel: document.getElementById('btn-record-panel'),
       recordPanelLabel: document.getElementById('record-panel-label'),
-      chkCaptureWatermark: document.getElementById('chk-capture-watermark'),
+      chkWmFb: document.getElementById('chk-wm-fb'),
+      chkWmCopy: document.getElementById('chk-wm-copy'),
 
       // 控制面板與頁籤
       controlPanel: document.getElementById('control-panel'),
@@ -93,7 +94,7 @@ class DominoApp {
       toolChips: document.querySelectorAll('.tool-chip'),
       pillBtns: document.querySelectorAll('.pill-btn'),
 
-      // 自己排設定
+      // 自行排陣設定
       chkRainbowBrush: document.getElementById('chk-rainbow-brush'),
       swatches: document.querySelectorAll('.swatch[data-color]'),
       inputCustomColor: document.getElementById('input-custom-color'),
@@ -105,7 +106,7 @@ class DominoApp {
       btnRedo: document.getElementById('btn-redo'),
       btnClearAll: document.getElementById('btn-clear-all'),
 
-      // 圖片幫排設定
+      // 圖像轉陣設定
       imageDropzone: document.getElementById('image-dropzone'),
       inputImageFile: document.getElementById('input-image-file'),
       dropzonePlaceholder: document.getElementById('dropzone-placeholder'),
@@ -209,7 +210,7 @@ class DominoApp {
           sec.classList.toggle('active', sec.id === `tab-${target}`);
         });
 
-        // 切至「自己排」分頁時，若目前為推倒或視角模式，貼心自動切換為手繪排牌
+        // 切至「自行排陣」分頁時，若目前為推倒或視角模式，貼心自動切換為手繪排牌
         if (target === 'build' && ['push', 'orbit'].includes(this.drawController.tool)) {
           this.setActiveTool('brush');
           this.showToast('fa-solid fa-paintbrush', '已切換為手繪排牌，在地面拖曳即可自動排骨牌');
@@ -223,9 +224,9 @@ class DominoApp {
     this.el.btnUndoTop?.addEventListener('click', () => this.undo());
     this.el.btnRedoTop?.addEventListener('click', () => this.redo());
 
-    // 拍照、錄影與預覽取景框控制
-    this.el.btnPhotoTop?.addEventListener('click', () => this.captureManager.takePhoto());
-    this.el.btnPhotoPanel?.addEventListener('click', () => this.captureManager.takePhoto());
+    // 拍照、錄影與預覽取景框控制（拍照與錄影皆會先確認，避免過於突然）
+    this.el.btnPhotoTop?.addEventListener('click', () => this.captureManager.requestPhoto());
+    this.el.btnPhotoPanel?.addEventListener('click', () => this.captureManager.requestPhoto());
     this.el.btnRecordTop?.addEventListener('click', () => this.captureManager.toggleRecording());
     this.el.btnRecordPanel?.addEventListener('click', () => this.captureManager.toggleRecording());
     this.el.btnToggleFrame?.addEventListener('click', () => {
@@ -251,13 +252,21 @@ class DominoApp {
       });
     });
 
-    // 照片／影片浮水印顯現切換（即時同步預覽框與實際輸出圖影）
-    this.el.chkCaptureWatermark?.addEventListener('change', (e) => {
+    // 照片／影片浮水印獨立切換：FB 粉專與版權宣告各自決定是否顯示
+    this.el.chkWmFb?.addEventListener('change', (e) => {
       const show = e.target.checked;
-      this.captureManager.setShowWatermark(show);
+      this.captureManager.setShowFbWatermark(show);
       this.showToast(
         show ? 'fa-brands fa-facebook' : 'fa-solid fa-eye-slash',
-        show ? '照片與影片將顯示粉專與版權浮水印' : '已關閉照片與影片浮水印'
+        show ? '照片與影片將顯示「快樂鯉魚秋老虎」' : '已隱藏照片與影片的 FB 粉專浮水印'
+      );
+    });
+    this.el.chkWmCopy?.addEventListener('change', (e) => {
+      const show = e.target.checked;
+      this.captureManager.setShowCopyWatermark(show);
+      this.showToast(
+        show ? 'fa-solid fa-copyright' : 'fa-solid fa-eye-slash',
+        show ? '照片與影片將顯示版權宣告' : '已隱藏照片與影片的版權宣告浮水印'
       );
     });
 
@@ -333,7 +342,7 @@ class DominoApp {
       });
     });
 
-    // 自己排顏色、彩虹模式、角度與間距
+    // 自行排陣顏色、彩虹模式、角度與間距
     this.el.chkRainbowBrush.addEventListener('change', (e) => {
       this.drawController.setRainbowMode(e.target.checked);
     });
@@ -686,7 +695,7 @@ class DominoApp {
   toppleStart() {
     this.soundManager.unlock();
     if (this.physicsWorld.dominoes.length === 0) {
-      this.showToast('fa-solid fa-circle-info', '目前舞臺上沒有骨牌，請先選範例、自己排或上傳圖片！');
+      this.showToast('fa-solid fa-circle-info', '目前舞臺上沒有骨牌，請先選範例、自行排陣或圖像轉陣！');
       return;
     }
     // 若全部都已經倒完了，自動先立起來再推倒，體貼流暢！

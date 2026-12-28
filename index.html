@@ -33,13 +33,13 @@
       <span class="frame-corner bl"></span>
       <span class="frame-corner br"></span>
       <span id="capture-frame-label" class="capture-frame-label">16:9 預覽範圍</span>
-      <!-- 照片／影片浮水印即時預覽 -->
+      <!-- 照片／影片浮水印即時預覽（無黑框、兩項獨立控制顯示） -->
       <div id="capture-watermark-preview" class="capture-watermark-preview">
-        <span class="wm-fb-row">
+        <span id="wm-fb-preview" class="wm-fb-row">
           <i class="fa-brands fa-facebook"></i>
           <span>快樂鯉魚秋老虎</span>
         </span>
-        <span class="wm-copy-row">Copyright © Liyuchiutiger Gongminshen</span>
+        <span id="wm-copy-preview" class="wm-copy-row">Copyright © Liyuchiutiger Gongminshen</span>
       </div>
     </div>
   </div>
@@ -130,11 +130,11 @@
       </button>
       <button class="mode-tab" data-tab="build" role="tab" aria-selected="false">
         <i class="fa-solid fa-pen-ruler"></i>
-        <span>自己排</span>
+        <span>自行排陣</span>
       </button>
       <button class="mode-tab" data-tab="image" role="tab" aria-selected="false">
         <i class="fa-solid fa-image"></i>
-        <span>圖片幫排</span>
+        <span>圖像轉陣</span>
       </button>
     </nav>
 
@@ -213,7 +213,7 @@
         </div>
       </section>
 
-      <!-- 分頁 2：自由自己排 -->
+      <!-- 分頁 2：自行排陣 -->
       <section id="tab-build" class="tab-content" role="tabpanel">
         <div class="field-label">
           <span><i class="fa-solid fa-toolbox"></i> 排牌與編輯工具</span>
@@ -411,10 +411,19 @@
           </button>
         </div>
 
-        <label class="toggle-row watermark-toggle-row">
-          <span><i class="fa-brands fa-facebook"></i> 照片／影片顯示粉專與版權浮水印</span>
-          <input type="checkbox" id="chk-capture-watermark" checked />
-        </label>
+        <div class="checkbox-stack">
+          <div class="sub-field-label">
+            <span><i class="fa-solid fa-stamp"></i> 照片／影片浮水印</span>
+          </div>
+          <label class="toggle-row watermark-toggle-row">
+            <span><i class="fa-brands fa-facebook"></i> 快樂鯉魚秋老虎</span>
+            <input type="checkbox" id="chk-wm-fb" checked />
+          </label>
+          <label class="toggle-row watermark-toggle-row">
+            <span class="copy-label-text">Copyright © Liyuchiutiger Gongminshen</span>
+            <input type="checkbox" id="chk-wm-copy" checked />
+          </label>
+        </div>
       </section>
     </div>
   </aside>
@@ -459,6 +468,119 @@
     <div class="stat-progress-wrap">
       <div class="stat-progress-bar" id="stat-progress-bar"></div>
     </div>
+  </div>
+
+  <!-- 拍照／錄影取景範圍浮動調整列（不遮擋 3D 畫面，可邊旋轉鏡頭邊調整比例與浮水印） -->
+  <div id="capture-dock" class="capture-dock hidden" role="region" aria-label="拍攝範圍預覽與確認列">
+    <div class="capture-dock-row">
+      <span class="capture-dock-title" id="capture-dock-title">
+        <i class="fa-solid fa-camera"></i>
+        <span>拍照範圍預覽</span>
+      </span>
+      <div class="capture-dock-ratios" role="group" aria-label="切換比例">
+        <button class="dock-ratio-btn active" type="button" data-dock-ratio="16:9">16:9</button>
+        <button class="dock-ratio-btn" type="button" data-dock-ratio="9:16">9:16</button>
+        <button class="dock-ratio-btn" type="button" data-dock-ratio="1:1">1:1</button>
+        <button class="dock-ratio-btn" type="button" data-dock-ratio="full">全畫面</button>
+      </div>
+    </div>
+    <div class="capture-dock-row capture-dock-options">
+      <label class="dock-check">
+        <input type="checkbox" id="dock-chk-wm-fb" checked />
+        <i class="fa-brands fa-facebook"></i>
+        <span>快樂鯉魚秋老虎</span>
+      </label>
+      <label class="dock-check">
+        <input type="checkbox" id="dock-chk-wm-copy" checked />
+        <span>Copyright © Liyuchiutiger Gongminshen</span>
+      </label>
+      <label id="dock-countdown-wrap" class="dock-check hidden">
+        <input type="checkbox" id="dock-chk-countdown" checked />
+        <i class="fa-solid fa-stopwatch"></i>
+        <span>倒數 3 秒</span>
+      </label>
+      <div class="capture-dock-actions">
+        <button id="btn-dock-cancel" class="btn-glass dock-btn" type="button">
+          <i class="fa-solid fa-xmark"></i>
+          <span>取消</span>
+        </button>
+        <button id="btn-dock-confirm" class="btn-primary dock-btn" type="button">
+          <i id="btn-dock-confirm-icon" class="fa-solid fa-camera"></i>
+          <span id="btn-dock-confirm-text">確認拍照</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 拍照／錄影確認與預覽視窗（僅用於錄影完成後試看下載） -->
+  <div id="capture-modal" class="capture-modal hidden" role="dialog" aria-modal="true" aria-labelledby="capture-modal-title">
+    <div class="capture-modal-card">
+      <div class="capture-modal-header">
+        <h3 id="capture-modal-title">
+          <i id="capture-modal-icon" class="fa-solid fa-camera"></i>
+          <span id="capture-modal-title-text">確認拍照</span>
+        </h3>
+        <button id="btn-modal-close" class="icon-btn modal-close-btn" type="button" aria-label="關閉視窗">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <div class="capture-modal-body">
+        <!-- 拍照預覽縮圖 -->
+        <img id="modal-photo-preview" class="modal-media-preview hidden" alt="拍照結果預覽" />
+        <!-- 錄影完成試看影片 -->
+        <video id="modal-video-preview" class="modal-media-preview hidden" controls playsinline></video>
+        <!-- 說明文字／設定摘要 -->
+        <div id="modal-info-box" class="modal-info-box"></div>
+        <!-- 彈窗內可直接調整比例與浮水印（所見即所得即時更新預覽） -->
+        <div id="modal-adjust-controls" class="modal-adjust-controls">
+          <div class="modal-adjust-group">
+            <span class="sub-field-label"><i class="fa-solid fa-crop-simple"></i> 預覽與輸出比例</span>
+            <div class="ratio-chips">
+              <button class="mini-chip active" type="button" data-modal-ratio="16:9">16:9</button>
+              <button class="mini-chip" type="button" data-modal-ratio="9:16">9:16</button>
+              <button class="mini-chip" type="button" data-modal-ratio="1:1">1:1</button>
+              <button class="mini-chip" type="button" data-modal-ratio="full">全畫面</button>
+            </div>
+          </div>
+          <div class="checkbox-stack">
+            <label class="toggle-row watermark-toggle-row">
+              <span><i class="fa-brands fa-facebook"></i> 快樂鯉魚秋老虎</span>
+              <input type="checkbox" id="modal-chk-wm-fb" checked />
+            </label>
+            <label class="toggle-row watermark-toggle-row">
+              <span class="copy-label-text">Copyright © Liyuchiutiger Gongminshen</span>
+              <input type="checkbox" id="modal-chk-wm-copy" checked />
+            </label>
+            <label id="modal-sound-row" class="toggle-row hidden">
+              <span><i class="fa-solid fa-volume-high"></i> 錄製骨牌倒塌音效</span>
+              <input type="checkbox" id="modal-chk-sound" checked />
+            </label>
+          </div>
+        </div>
+        <!-- 錄影前可選 3 秒倒數 -->
+        <label id="modal-countdown-row" class="toggle-row hidden">
+          <span><i class="fa-solid fa-stopwatch"></i> 開始前倒數 3 秒（方便準備推倒骨牌）</span>
+          <input type="checkbox" id="chk-record-countdown" checked />
+        </label>
+      </div>
+
+      <div class="capture-modal-actions">
+        <button id="btn-modal-cancel" class="btn-glass flex-1" type="button">
+          <i class="fa-solid fa-xmark"></i>
+          <span id="btn-modal-cancel-text">取消</span>
+        </button>
+        <button id="btn-modal-confirm" class="btn-primary flex-1" type="button">
+          <i id="btn-modal-confirm-icon" class="fa-solid fa-download"></i>
+          <span id="btn-modal-confirm-text">確認下載</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 錄影開始前電影級 3-2-1 倒數提示 -->
+  <div id="countdown-overlay" class="countdown-overlay hidden" aria-live="assertive">
+    <div id="countdown-number" class="countdown-number">3</div>
   </div>
 
   <!-- 提示吐司訊息容器 -->

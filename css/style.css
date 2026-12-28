@@ -615,12 +615,27 @@ body[data-theme="studio"] .value-badge {
   gap: 6px;
   min-height: 40px;
   padding: 8px 10px;
-  border-radius: 10px;
+  border-radius: 11px;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 700;
+  white-space: nowrap;
   background: var(--glass-highlight);
   border: 1px solid var(--glass-border);
   color: var(--text-muted);
+}
+
+/* 三欄互動模式晶片：改為俐落垂直圖文置中排列，徹底杜絕文字尷尬斷行 */
+.tool-grid-3 .tool-chip {
+  flex-direction: column;
+  gap: 6px;
+  min-height: 60px;
+  padding: 10px 6px;
+  font-size: 12px;
+  letter-spacing: 0.02em;
+}
+
+.tool-grid-3 .tool-chip i {
+  font-size: 17px;
 }
 
 .tool-chip:hover,
@@ -634,7 +649,7 @@ body[data-theme="studio"] .value-badge {
   color: #ffffff;
   background: linear-gradient(135deg, var(--accent-2), var(--accent-3));
   border-color: transparent;
-  box-shadow: 0 5px 14px rgba(124, 58, 237, 0.34);
+  box-shadow: 0 6px 16px rgba(124, 58, 237, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.28);
 }
 
 /* 色彩選擇器 */
@@ -1219,29 +1234,306 @@ body[data-theme="studio"] .capture-frame-box {
   border-color: transparent;
 }
 
-.watermark-toggle-row {
+.sub-field-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-muted);
   margin-top: 2px;
 }
 
-.watermark-toggle-row i {
+.sub-field-label i {
+  color: var(--accent-1);
+  margin-right: 4px;
+}
+
+.watermark-toggle-row {
+  margin-top: 0;
+}
+
+.watermark-toggle-row .fa-facebook {
   color: #1877f2;
 }
 
-/* 預覽取景框內的即時浮水印預覽（與實際拍出照片／影片一致） */
+.copy-label-text {
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---------- 拍照／錄影確認與預覽彈窗 ---------- */
+.capture-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(5, 8, 18, 0.68);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  animation: modal-fade-in 0.2s ease;
+}
+
+@keyframes modal-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.capture-modal-card {
+  width: min(460px, 94vw);
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px;
+  border-radius: 20px;
+  background: var(--glass-bg-strong);
+  border: 1px solid var(--glass-border);
+  box-shadow: 0 28px 64px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  animation: modal-pop 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes modal-pop {
+  from { transform: translateY(14px) scale(0.96); opacity: 0; }
+  to { transform: translateY(0) scale(1); opacity: 1; }
+}
+
+.capture-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.capture-modal-header h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16.5px;
+  font-weight: 800;
+}
+
+.capture-modal-header h3 i {
+  color: var(--accent-1);
+}
+
+.modal-close-btn {
+  width: 32px;
+  height: 32px;
+  font-size: 14px;
+}
+
+.capture-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+}
+
+.modal-media-preview {
+  width: 100%;
+  max-height: 46vh;
+  object-fit: contain;
+  border-radius: 12px;
+  border: 1px solid var(--glass-border);
+  background: #050812;
+}
+
+.modal-info-box {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-muted);
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: var(--glass-highlight);
+  border: 1px solid var(--glass-border);
+}
+
+.modal-info-box strong {
+  color: var(--text-main);
+}
+
+.modal-adjust-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.modal-adjust-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* ---------- 拍照／錄影「不遮擋 3D 舞臺」浮動取景調整列 ---------- */
+.capture-dock {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--footer-h) + 16px);
+  transform: translateX(-50%);
+  z-index: 65;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 16px;
+  max-width: min(760px, 94vw);
+  border-radius: 18px;
+  background: rgba(11, 17, 30, 0.86);
+  border: 1px solid rgba(0, 245, 212, 0.42);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  animation: modal-pop 0.22s ease;
+}
+
+body[data-theme="studio"] .capture-dock {
+  background: rgba(255, 255, 255, 0.90);
+  border-color: rgba(124, 58, 237, 0.4);
+}
+
+.capture-dock-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.capture-dock-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--accent-1);
+  white-space: nowrap;
+}
+
+body[data-theme="studio"] .capture-dock-title {
+  color: #6d28d9;
+}
+
+.capture-dock-ratios {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--glass-highlight);
+  border: 1px solid var(--glass-border);
+}
+
+.dock-ratio-btn {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+  background: transparent;
+  white-space: nowrap;
+}
+
+.dock-ratio-btn.active {
+  color: #ffffff;
+  background: linear-gradient(135deg, var(--accent-2), var(--accent-3));
+}
+
+.capture-dock-options {
+  gap: 10px;
+}
+
+.dock-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-main);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.dock-check input {
+  accent-color: var(--accent-1);
+  width: 15px;
+  height: 15px;
+  cursor: pointer;
+}
+
+.dock-check .fa-facebook {
+  color: #1877f2;
+}
+
+.capture-dock-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-left: auto;
+}
+
+.dock-btn {
+  height: 34px;
+  padding: 0 14px;
+  font-size: 12.5px;
+}
+
+/* 當取景範圍浮動列顯示時，稍微上移取景框內部浮水印避免重疊 */
+body.capture-preview-active .capture-watermark-preview {
+  bottom: 22px;
+}
+
+.capture-modal-actions {
+  display: flex;
+  gap: 10px;
+}
+
+/* ---------- 錄影前 3-2-1 電影級倒數 ---------- */
+.countdown-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 130;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  background: radial-gradient(circle, rgba(0, 0, 0, 0.32), transparent 58%);
+}
+
+.countdown-number {
+  font-family: 'Outfit', sans-serif;
+  font-size: clamp(92px, 18vw, 168px);
+  font-weight: 800;
+  color: #ffffff;
+  text-shadow:
+    0 0 24px rgba(0, 245, 212, 0.78),
+    0 0 52px rgba(255, 46, 147, 0.65),
+    0 8px 28px rgba(0, 0, 0, 0.55);
+  animation: countdown-pop 0.85s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes countdown-pop {
+  0% { transform: scale(1.45); opacity: 0; }
+  25% { transform: scale(1.0); opacity: 1; }
+  80% { transform: scale(0.95); opacity: 0.92; }
+  100% { transform: scale(0.75); opacity: 0; }
+}
+
+/* 預覽取景框內的即時浮水印預覽（無黑框、柔和文字陰影確保清晰） */
 .capture-watermark-preview {
   position: absolute;
   left: 50%;
-  bottom: 14px;
+  bottom: 16px;
   transform: translateX(-50%);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
-  padding: 6px 14px;
-  border-radius: 10px;
-  background: rgba(7, 11, 20, 0.58);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  backdrop-filter: blur(6px);
+  gap: 3px;
+  background: none;
+  border: none;
+  padding: 0;
   white-space: nowrap;
   pointer-events: none;
 }
@@ -1249,21 +1541,31 @@ body[data-theme="studio"] .capture-frame-box {
 .wm-fb-row {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  font-size: 12.5px;
+  gap: 6px;
+  font-size: 13.5px;
   font-weight: 700;
-  color: #f8fafc;
+  color: #ffffff;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.72), 0 0 2px rgba(0, 0, 0, 0.65);
 }
 
 .wm-fb-row i {
   color: #1877f2;
-  font-size: 13.5px;
+  font-size: 15px;
+  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.55));
 }
 
 .wm-copy-row {
-  font-size: 10.5px;
-  font-weight: 500;
-  color: rgba(226, 232, 240, 0.92);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.94);
+  letter-spacing: 0.02em;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.72), 0 0 2px rgba(0, 0, 0, 0.65);
+}
+
+body[data-theme="studio"] .wm-fb-row,
+body[data-theme="studio"] .wm-copy-row {
+  color: #0f172a;
+  text-shadow: 0 1px 6px rgba(255, 255, 255, 0.9), 0 0 2px rgba(255, 255, 255, 0.85);
 }
 
 /* ---------- 頁面下方頁尾（FB 粉專連結在版權正上方） ---------- */
