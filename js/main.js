@@ -17,6 +17,67 @@ const THEME_LABELS = {
   wood: '質感木桌舞臺'
 };
 
+const PALETTE_LABELS = {
+  rainbow: '絢麗彩虹',
+  nordic: '莫蘭迪霧感',
+  sunset: '日落餘暉',
+  ocean: '深海極光',
+  mono: '極簡黑白灰',
+  natural: '材質原色'
+};
+
+/**
+ * 依據主題配色產生單片骨牌色彩
+ */
+function samplePaletteColor(paletteId, styleId, index, total) {
+  const t = total > 1 ? index / (total - 1) : 0;
+  switch (paletteId) {
+    case 'rainbow':
+      return `hsl(${Math.round(t * 330)}, 88%, 58%)`;
+    case 'nordic': {
+      const colors = ['#d8a499', '#e6d3bd', '#a3b8ad', '#88a0b8', '#9c8da8', '#c79282'];
+      return colors[Math.min(colors.length - 1, Math.floor(t * colors.length))];
+    }
+    case 'sunset': {
+      const colors = ['#facc15', '#fb923c', '#f97316', '#f43f5e', '#c026d3', '#4f46e5'];
+      return colors[Math.min(colors.length - 1, Math.floor(t * colors.length))];
+    }
+    case 'ocean': {
+      const colors = ['#e0f2fe', '#7dd3fc', '#2dd4bf', '#0ea5e9', '#2563eb', '#4338ca'];
+      return colors[Math.min(colors.length - 1, Math.floor(t * colors.length))];
+    }
+    case 'mono': {
+      const colors = ['#f1f5f9', '#cbd5e1', '#94a3b8', '#475569', '#1e293b'];
+      return colors[index % colors.length];
+    }
+    case 'natural': {
+      if (styleId === 'wood') {
+        const woods = ['#d2a679', '#b88655', '#e0be96', '#8d5b34', '#c69363'];
+        return woods[index % woods.length];
+      }
+      if (styleId === 'marble') {
+        const stones = ['#f5f5f4', '#e7e5e4', '#d6d3d1', '#eceae6'];
+        return stones[index % stones.length];
+      }
+      if (styleId === 'metal') {
+        const metals = ['#d6c39b', '#cbd5e1', '#b89f6b', '#94a3b8'];
+        return metals[index % metals.length];
+      }
+      if (styleId === 'obsidian') {
+        const darks = ['#334155', '#475569', '#1e293b', '#64748b'];
+        return darks[index % darks.length];
+      }
+      if (styleId === 'acrylic') {
+        const glass = ['#e0f2fe', '#bae6fd', '#a7f3d0', '#ddd6fe'];
+        return glass[index % glass.length];
+      }
+      return '#f5efe6';
+    }
+    default:
+      return `hsl(${Math.round(t * 330)}, 88%, 58%)`;
+  }
+}
+
 class DominoApp {
   constructor() {
     this.soundManager = new SoundManager();
@@ -29,6 +90,9 @@ class DominoApp {
     this.currentStarters = [0];
     this.currentWaveSchedule = [];
     this.preferTopDown = false;
+    this.activePalette = 'rainbow';
+    this.activeStyle = 'lacquer';
+    this.isImageModeLayout = false;
 
     // Undo / Redo 堆疊
     this.history = [];
@@ -73,6 +137,10 @@ class DominoApp {
       btnCameraReset: document.getElementById('btn-camera-reset'),
       btnSoundToggle: document.getElementById('btn-sound-toggle'),
       btnThemeCycle: document.getElementById('btn-theme-cycle'),
+
+      // 骨牌質感款式與主題配色按鈕
+      styleBtns: document.querySelectorAll('[data-domino-style]'),
+      paletteBtns: document.querySelectorAll('[data-palette]'),
 
       // 拍攝與錄影面板控制
       btnToggleFrame: document.getElementById('btn-toggle-frame'),
@@ -223,6 +291,49 @@ class DominoApp {
     this.el.btnResetStand.addEventListener('click', () => this.resetStand());
     this.el.btnUndoTop?.addEventListener('click', () => this.undo());
     this.el.btnRedoTop?.addEventListener('click', () => this.redo());
+
+    // 六大精品骨牌質感款式即時切換（並智慧連動對應材質音色與自然配色）
+    const STYLE_LABELS = {
+      lacquer: '緞面烤漆',
+      wood: '天然實木',
+      marble: '雲紋大理石',
+      acrylic: '冰透琉璃',
+      metal: '拉絲金屬',
+      obsidian: '黑曜晶體'
+    };
+    this.el.styleBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const styleId = btn.dataset.dominoStyle;
+        this.activeStyle = styleId;
+        this.el.styleBtns.forEach((b) => b.classList.toggle('active', b === btn));
+        this.sceneManager.applyDominoStyle(styleId);
+
+        let soundNote = '';
+        if (styleId === 'wood') {
+          soundNote = `｜${this.soundManager.setMaterialByTheme('wood')}`;
+        } else if (styleId === 'acrylic') {
+          soundNote = `｜${this.soundManager.setMaterialByTheme('neon')}`;
+        } else if (styleId === 'marble') {
+          soundNote = `｜${this.soundManager.setMaterialByTheme('studio')}`;
+        }
+
+        // 若非圖像彩圖模式，切換質感時貼心自動切到對應真實原色，告別「切了還是彩虹」
+        if (!this.isImageModeLayout) {
+          const targetPalette = styleId === 'lacquer' ? 'rainbow' : 'natural';
+          this.applyColorPalette(targetPalette, false);
+        }
+
+        this.showToast('fa-solid fa-gem', `已切換骨牌質感：「${STYLE_LABELS[styleId]}」${soundNote}`);
+      });
+    });
+
+    // 六大主題配色即時套用
+    this.el.paletteBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const paletteId = btn.dataset.palette;
+        this.applyColorPalette(paletteId, true);
+      });
+    });
 
     // 拍照、錄影與預覽取景框控制（拍照與錄影皆會先確認，避免過於突然）
     this.el.btnPhotoTop?.addEventListener('click', () => this.captureManager.requestPhoto());
@@ -482,6 +593,7 @@ class DominoApp {
         return;
       }
 
+      this.isImageModeLayout = true;
       this.applyBlueprint(
         result.dominoes,
         result.starters,
@@ -578,8 +690,33 @@ class DominoApp {
     });
   }
 
+  /**
+   * 即時套用六大主題配色到場上所有骨牌（免重建物理世界）
+   */
+  applyColorPalette(paletteId, notify = true) {
+    this.activePalette = paletteId;
+    this.el.paletteBtns.forEach((b) => {
+      b.classList.toggle('active', b.dataset.palette === paletteId);
+    });
+
+    const dominoes = this.physicsWorld.dominoes;
+    const total = dominoes.length;
+    for (let i = 0; i < total; i++) {
+      const col = samplePaletteColor(paletteId, this.activeStyle, i, total);
+      dominoes[i].color = col;
+      if (this.currentBlueprint[i]) {
+        this.currentBlueprint[i].color = col;
+      }
+    }
+    this.sceneManager.syncDominoColors(dominoes);
+    if (notify) {
+      this.showToast('fa-solid fa-fill-drip', `已套用配色：「${PALETTE_LABELS[paletteId]}」`);
+    }
+  }
+
   loadPreset(presetId, notify = true) {
     const preset = buildPreset(presetId);
+    this.isImageModeLayout = presetId === 'pixel-demo';
     this.applyBlueprint(
       preset.dominoes,
       preset.starters,
@@ -587,6 +724,10 @@ class DominoApp {
       preset.preferTopDown,
       true
     );
+    // 非彩圖範例自動沿用使用者目前選取的配色風格
+    if (!this.isImageModeLayout && this.activePalette !== 'rainbow') {
+      this.applyColorPalette(this.activePalette, false);
+    }
     if (notify) {
       this.showToast('fa-solid fa-wand-magic-sparkles', `已載入範例陣型（共 ${preset.dominoes.length} 片骨牌）`);
     }

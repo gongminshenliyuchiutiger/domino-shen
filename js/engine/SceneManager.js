@@ -10,11 +10,13 @@ import { DOMINO_W, DOMINO_H, DOMINO_D, MAX_DOMINOES, BALL_RADIUS } from './Physi
 
 const MAX_PREVIEW_INSTANCES = 320;
 const THEMES = ['neon', 'studio', 'wood'];
+const DOMINO_STYLES = ['lacquer', 'wood', 'marble', 'acrylic', 'metal', 'obsidian'];
 
 export class SceneManager {
   constructor(container) {
     this.container = container;
     this.themeIndex = 0;
+    this.dominoStyle = 'lacquer';
     this.followWavefront = false;
 
     // 鏡頭平滑補間目標
@@ -50,7 +52,8 @@ export class SceneManager {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.15;
+    // 電影級內斂曝光度，避免色彩發白過曝，讓骨牌飽和度更濃郁高級
+    this.renderer.toneMappingExposure = 0.88;
     this.container.appendChild(this.renderer.domElement);
   }
 
@@ -63,6 +66,8 @@ export class SceneManager {
     const roomEnv = new RoomEnvironment();
     this.envRenderTarget = pmrem.fromScene(roomEnv, 0.045);
     this.scene.environment = this.envRenderTarget.texture;
+    // 關鍵：抑制 IBL 全域反射亮度，保留俐落邊緣高光同時防止骨牌泛白
+    this.scene.environmentIntensity = 0.40;
     roomEnv.dispose();
     pmrem.dispose();
 
@@ -74,31 +79,31 @@ export class SceneManager {
     );
     this.camera.position.set(14, 14.5, 17.5);
 
-    // 環境半球光
-    this.hemiLight = new THREE.HemisphereLight(0xe0ecff, 0x1e293b, 0.72);
+    // 壓低環境半球光，拉開骨牌正面、側面與背光陰影的三面立體層次
+    this.hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x0f172a, 0.28);
     this.scene.add(this.hemiLight);
 
-    // 主方向光（柔化陰影邊緣，營造攝影棚柔和陰影）
-    this.dirLight = new THREE.DirectionalLight(0xfffaf0, 1.55);
-    this.dirLight.position.set(22, 34, 20);
+    // 主方向光（側斜 45° 打光，雕塑鮮明柔和的立體陰影）
+    this.dirLight = new THREE.DirectionalLight(0xfff7ed, 1.22);
+    this.dirLight.position.set(24, 28, 16);
     this.dirLight.castShadow = true;
     this.dirLight.shadow.mapSize.set(2048, 2048);
     this.dirLight.shadow.camera.near = 2;
     this.dirLight.shadow.camera.far = 130;
     this.dirLight.shadow.bias = -0.00035;
     this.dirLight.shadow.normalBias = 0.025;
-    this.dirLight.shadow.radius = 3.2;
+    this.dirLight.shadow.radius = 3.0;
     this._setShadowExtent(28);
     this.scene.add(this.dirLight);
     this.scene.add(this.dirLight.target);
 
-    // 霓虹雙色輪廓補光（勾勒每片骨牌倒角邊緣的高級質感）
-    this.rimLightA = new THREE.DirectionalLight(0x00f5d4, 0.62);
-    this.rimLightA.position.set(-24, 14, -18);
+    // 內斂雙色輪廓補光（僅細膩勾勒骨牌倒角邊緣，不搶主角飽和色）
+    this.rimLightA = new THREE.DirectionalLight(0x00e5c8, 0.36);
+    this.rimLightA.position.set(-24, 12, -18);
     this.scene.add(this.rimLightA);
 
-    this.rimLightB = new THREE.DirectionalLight(0xff2e93, 0.48);
-    this.rimLightB.position.set(18, 12, -24);
+    this.rimLightB = new THREE.DirectionalLight(0xf43f8e, 0.26);
+    this.rimLightB.position.set(18, 10, -24);
     this.scene.add(this.rimLightB);
   }
 
@@ -300,17 +305,140 @@ export class SceneManager {
     this.scene.add(this.dustPoints);
   }
 
+  /**
+   * 產生骨牌專用的細緻直向實木紋理與凹凸貼圖
+   */
+  _createDominoWoodTextures() {
+    const size = 256;
+    const cCanvas = document.createElement('canvas');
+    cCanvas.width = size;
+    cCanvas.height = size;
+    const cCtx = cCanvas.getContext('2d');
+
+    const bCanvas = document.createElement('canvas');
+    bCanvas.width = size;
+    bCanvas.height = size;
+    const bCtx = bCanvas.getContext('2d');
+
+    cCtx.fillStyle = '#d4b494';
+    cCtx.fillRect(0, 0, size, size);
+    bCtx.fillStyle = '#808080';
+    bCtx.fillRect(0, 0, size, size);
+
+    for (let x = 0; x < size; x++) {
+      const wave =
+        Math.sin(x * 0.14) * 14 +
+        Math.cos(x * 0.045) * 18 +
+        Math.sin(x * 0.41) * 5;
+      const noise = (Math.random() - 0.5) * 8;
+      const lum = Math.max(150, Math.min(242, Math.floor(204 + wave + noise)));
+      // 保留暖白高亮度基底，讓骨牌仍可優雅融合彩色染木紋感
+      cCtx.fillStyle = `rgb(${lum}, ${Math.floor(lum * 0.90)}, ${Math.floor(lum * 0.78)})`;
+      cCtx.fillRect(x, 0, 1, size);
+
+      const bv = Math.max(0, Math.min(255, Math.floor(128 + wave * 2.4 + noise)));
+      bCtx.fillStyle = `rgb(${bv}, ${bv}, ${bv})`;
+      bCtx.fillRect(x, 0, 1, size);
+    }
+
+    const map = new THREE.CanvasTexture(cCanvas);
+    map.colorSpace = THREE.SRGBColorSpace;
+    const bumpMap = new THREE.CanvasTexture(bCanvas);
+    return { map, bumpMap };
+  }
+
+  /**
+   * 產生奢華雲紋大理石骨牌貼圖（柔灰雲脈與細緻金線）
+   */
+  _createDominoMarbleTexture() {
+    const size = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+
+    ctx.fillStyle = '#f1f2f4';
+    ctx.fillRect(0, 0, size, size);
+
+    // 柔和雲霧層
+    for (let i = 0; i < 42; i++) {
+      const x = Math.random() * size;
+      const y = Math.random() * size;
+      const r = 18 + Math.random() * 54;
+      const grad = ctx.createRadialGradient(x, y, 2, x, y, r);
+      const tone = 188 + Math.floor(Math.random() * 44);
+      grad.addColorStop(0, `rgba(${tone}, ${tone}, ${tone + 4}, 0.28)`);
+      grad.addColorStop(1, 'rgba(241, 242, 244, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 流動灰色石脈
+    ctx.lineCap = 'round';
+    for (let v = 0; v < 9; v++) {
+      ctx.beginPath();
+      let x = Math.random() * size;
+      let y = 0;
+      ctx.moveTo(x, y);
+      while (y < size) {
+        y += 12 + Math.random() * 14;
+        x += (Math.random() - 0.5) * 26;
+        ctx.lineTo(x, y);
+      }
+      ctx.strokeStyle = v % 4 === 0
+        ? 'rgba(196, 164, 108, 0.42)'
+        : `rgba(110, 118, 130, ${0.18 + Math.random() * 0.26})`;
+      ctx.lineWidth = v % 4 === 0 ? 1.4 : 1.0 + Math.random() * 2.2;
+      ctx.stroke();
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  /**
+   * 產生極細緻水平拉絲金屬質感貼圖
+   */
+  _createBrushedMetalTexture() {
+    const size = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+
+    ctx.fillStyle = '#d4d8df';
+    ctx.fillRect(0, 0, size, size);
+
+    for (let y = 0; y < size; y++) {
+      const v = 186 + Math.floor((Math.random() - 0.5) * 34);
+      ctx.fillStyle = `rgb(${v}, ${v + 2}, ${v + 6})`;
+      ctx.fillRect(0, y, size, 1);
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
   _initDominoInstancedMesh() {
+    // 預先產生各款精品骨牌材質貼圖
+    this.dominoWoodTex = this._createDominoWoodTextures();
+    this.dominoMarbleTex = this._createDominoMarbleTexture();
+    this.dominoMetalTex = this._createBrushedMetalTexture();
+
     // 升級為 3 段細膩圓角倒角幾何體 + MeshPhysicalMaterial 清漆光澤
     this.dominoGeometry = new RoundedBoxGeometry(DOMINO_W, DOMINO_H, DOMINO_D, 3, 0.028);
     this.dominoMaterial = new THREE.MeshPhysicalMaterial({
       color: 0xffffff,
-      roughness: 0.22,
-      metalness: 0.06,
-      clearcoat: 0.85,
-      clearcoatRoughness: 0.12,
+      roughness: 0.26,
+      metalness: 0.08,
+      clearcoat: 0.62,
+      clearcoatRoughness: 0.18,
       reflectivity: 0.9,
-      envMapIntensity: 1.15
+      envMapIntensity: 0.58
     });
 
     this.dominoMesh = new THREE.InstancedMesh(
@@ -330,6 +458,100 @@ export class SceneManager {
     this.dominoMesh.instanceColor.needsUpdate = true;
 
     this.scene.add(this.dominoMesh);
+  }
+
+  /**
+   * 即時切換六大精品骨牌質感款式（不重設物理陣型，無縫即時套用）
+   * @param {'lacquer'|'wood'|'marble'|'acrylic'|'metal'|'obsidian'} styleName
+   */
+  applyDominoStyle(styleName) {
+    if (!DOMINO_STYLES.includes(styleName)) return;
+    this.dominoStyle = styleName;
+    const mat = this.dominoMaterial;
+
+    // 先重置共用屬性，確保跨款式切換乾淨無殘留
+    mat.map = null;
+    mat.bumpMap = null;
+    mat.bumpScale = 0;
+    mat.transparent = false;
+    mat.opacity = 1.0;
+    mat.depthWrite = true;
+    mat.emissive.setHex(0x000000);
+    mat.emissiveIntensity = 0;
+    mat.color.setHex(0xffffff);
+
+    if (styleName === 'lacquer') {
+      // 彩虹緞面烤漆（依目前舞臺微調）
+      if (this.themeIndex === 1) {
+        mat.roughness = 0.32;
+        mat.metalness = 0.04;
+        mat.clearcoat = 0.45;
+        mat.clearcoatRoughness = 0.22;
+        mat.envMapIntensity = 0.50;
+      } else if (this.themeIndex === 2) {
+        mat.roughness = 0.38;
+        mat.metalness = 0.02;
+        mat.clearcoat = 0.30;
+        mat.clearcoatRoughness = 0.28;
+        mat.envMapIntensity = 0.45;
+      } else {
+        mat.roughness = 0.26;
+        mat.metalness = 0.08;
+        mat.clearcoat = 0.62;
+        mat.clearcoatRoughness = 0.18;
+        mat.envMapIntensity = 0.58;
+      }
+    } else if (styleName === 'wood') {
+      // 天然實木：溫潤消光原木紋＋微凹凸觸感
+      mat.map = this.dominoWoodTex.map;
+      mat.bumpMap = this.dominoWoodTex.bumpMap;
+      mat.bumpScale = 0.028;
+      mat.roughness = 0.62;
+      mat.metalness = 0.02;
+      mat.clearcoat = 0.12;
+      mat.clearcoatRoughness = 0.42;
+      mat.envMapIntensity = 0.35;
+    } else if (styleName === 'marble') {
+      // 奢華大理石：柔灰金脈拋光石紋
+      mat.map = this.dominoMarbleTex;
+      mat.roughness = 0.20;
+      mat.metalness = 0.05;
+      mat.clearcoat = 0.78;
+      mat.clearcoatRoughness = 0.14;
+      mat.envMapIntensity = 0.65;
+    } else if (styleName === 'acrylic') {
+      // 冰透琉璃／壓克力：通透果凍微光澤
+      mat.transparent = true;
+      mat.opacity = 0.74;
+      mat.depthWrite = false;
+      mat.roughness = 0.12;
+      mat.metalness = 0.05;
+      mat.clearcoat = 1.0;
+      mat.clearcoatRoughness = 0.08;
+      mat.envMapIntensity = 0.85;
+    } else if (styleName === 'metal') {
+      // 拉絲金屬：香檳鈦銀俐落反射
+      mat.map = this.dominoMetalTex;
+      mat.bumpMap = this.dominoMetalTex;
+      mat.bumpScale = 0.008;
+      mat.roughness = 0.28;
+      mat.metalness = 0.84;
+      mat.clearcoat = 0.35;
+      mat.clearcoatRoughness = 0.22;
+      mat.envMapIntensity = 0.92;
+    } else if (styleName === 'obsidian') {
+      // 黑曜石微光：沉穩黑晶搭配細緻色澤邊緣光
+      mat.color.setHex(0x283244);
+      mat.roughness = 0.18;
+      mat.metalness = 0.42;
+      mat.clearcoat = 0.92;
+      mat.clearcoatRoughness = 0.10;
+      mat.emissive.setHex(0x0b1528);
+      mat.emissiveIntensity = 0.25;
+      mat.envMapIntensity = 0.72;
+    }
+
+    mat.needsUpdate = true;
   }
 
   _initPreviewHelpers() {
@@ -423,104 +645,116 @@ export class SceneManager {
     if (this.themeIndex < 0) this.themeIndex = 0;
 
     if (themeName === 'neon') {
-      this.scene.background = new THREE.Color(0x060a14);
-      this.scene.fog = new THREE.FogExp2(0x060a14, 0.008);
+      this.scene.background = new THREE.Color(0x050811);
+      this.scene.fog = new THREE.FogExp2(0x050811, 0.0095);
+      this.scene.environmentIntensity = 0.36;
 
       this.groundMat.map = this.darkGrainTex;
       this.groundMat.bumpMap = null;
-      this.groundMat.color.setHex(0x9cb3d9);
-      this.groundMat.roughness = 0.52;
-      this.groundMat.metalness = 0.28;
-      this.groundMat.envMapIntensity = 0.72;
+      this.groundMat.color.setHex(0x526480);
+      this.groundMat.roughness = 0.58;
+      this.groundMat.metalness = 0.24;
+      this.groundMat.envMapIntensity = 0.45;
       this.groundMat.needsUpdate = true;
 
       this.stageHalo.visible = true;
+      this.haloMat.opacity = 0.42;
       this.gridHelper.visible = true;
-      this.gridHelper.material.opacity = 0.22;
+      this.gridHelper.material.opacity = 0.16;
       this.dustPoints.visible = true;
       this.dustMat.color.setHex(0x7dd3fc);
-      this.dustMat.opacity = 0.42;
+      this.dustMat.opacity = 0.28;
 
-      this.dominoMaterial.roughness = 0.18;
+      // 濃郁緞面壓克力烤漆質感（不刺眼、色相深邃飽滿）
+      this.dominoMaterial.roughness = 0.26;
       this.dominoMaterial.metalness = 0.08;
-      this.dominoMaterial.clearcoat = 0.92;
-      this.dominoMaterial.clearcoatRoughness = 0.10;
-      this.dominoMaterial.envMapIntensity = 1.25;
+      this.dominoMaterial.clearcoat = 0.62;
+      this.dominoMaterial.clearcoatRoughness = 0.18;
+      this.dominoMaterial.envMapIntensity = 0.58;
 
-      this.hemiLight.color.setHex(0xdbeafe);
-      this.hemiLight.groundColor.setHex(0x1e1b4b);
-      this.hemiLight.intensity = 0.72;
-      this.dirLight.color.setHex(0xf8fbff);
-      this.dirLight.intensity = 1.50;
-      this.rimLightA.intensity = 0.72;
-      this.rimLightB.intensity = 0.52;
-      this.renderer.toneMappingExposure = 1.15;
+      this.hemiLight.color.setHex(0xc7d2fe);
+      this.hemiLight.groundColor.setHex(0x0f172a);
+      this.hemiLight.intensity = 0.26;
+      this.dirLight.color.setHex(0xf8fafc);
+      this.dirLight.intensity = 1.18;
+      this.rimLightA.intensity = 0.38;
+      this.rimLightB.intensity = 0.28;
+      this.renderer.toneMappingExposure = 0.86;
     } else if (themeName === 'studio') {
-      this.scene.background = new THREE.Color(0xeef2f7);
-      this.scene.fog = new THREE.FogExp2(0xeef2f7, 0.0052);
+      // 柔和霧灰白棚，不死白刺眼、陰影乾淨俐落
+      this.scene.background = new THREE.Color(0xd5dce6);
+      this.scene.fog = new THREE.FogExp2(0xd5dce6, 0.006);
+      this.scene.environmentIntensity = 0.38;
 
       this.groundMat.map = this.studioGrainTex;
       this.groundMat.bumpMap = null;
-      this.groundMat.color.setHex(0xffffff);
-      this.groundMat.roughness = 0.88;
+      this.groundMat.color.setHex(0xdce3ec);
+      this.groundMat.roughness = 0.90;
       this.groundMat.metalness = 0.02;
-      this.groundMat.envMapIntensity = 0.45;
+      this.groundMat.envMapIntensity = 0.25;
       this.groundMat.needsUpdate = true;
 
       this.stageHalo.visible = false;
       this.gridHelper.visible = true;
-      this.gridHelper.material.opacity = 0.10;
+      this.gridHelper.material.opacity = 0.08;
       this.dustPoints.visible = false;
 
-      // 象牙樹脂溫潤質感
-      this.dominoMaterial.roughness = 0.26;
-      this.dominoMaterial.metalness = 0.03;
-      this.dominoMaterial.clearcoat = 0.65;
-      this.dominoMaterial.clearcoatRoughness = 0.16;
-      this.dominoMaterial.envMapIntensity = 0.95;
+      // 溫潤象牙樹脂質感
+      this.dominoMaterial.roughness = 0.32;
+      this.dominoMaterial.metalness = 0.04;
+      this.dominoMaterial.clearcoat = 0.45;
+      this.dominoMaterial.clearcoatRoughness = 0.22;
+      this.dominoMaterial.envMapIntensity = 0.50;
 
-      this.hemiLight.color.setHex(0xffffff);
-      this.hemiLight.groundColor.setHex(0xcbd5e1);
-      this.hemiLight.intensity = 1.0;
-      this.dirLight.color.setHex(0xfffcf5);
-      this.dirLight.intensity = 1.45;
-      this.rimLightA.intensity = 0.12;
-      this.rimLightB.intensity = 0.10;
-      this.renderer.toneMappingExposure = 1.06;
+      this.hemiLight.color.setHex(0xf1f5f9);
+      this.hemiLight.groundColor.setHex(0x94a3b8);
+      this.hemiLight.intensity = 0.48;
+      this.dirLight.color.setHex(0xfff7ed);
+      this.dirLight.intensity = 1.15;
+      this.rimLightA.intensity = 0.08;
+      this.rimLightB.intensity = 0.06;
+      this.renderer.toneMappingExposure = 0.88;
     } else if (themeName === 'wood') {
-      this.scene.background = new THREE.Color(0x1f140d);
-      this.scene.fog = new THREE.FogExp2(0x1f140d, 0.0072);
+      // 沉穩深胡桃木＋溫暖電影側光
+      this.scene.background = new THREE.Color(0x160e08);
+      this.scene.fog = new THREE.FogExp2(0x160e08, 0.0082);
+      this.scene.environmentIntensity = 0.34;
 
       this.groundMat.map = this.woodTextures.colorMap;
       this.groundMat.bumpMap = this.woodTextures.bumpMap;
-      this.groundMat.bumpScale = 0.035;
-      this.groundMat.color.setHex(0xdcb896);
-      this.groundMat.roughness = 0.58;
-      this.groundMat.metalness = 0.06;
-      this.groundMat.envMapIntensity = 0.68;
+      this.groundMat.bumpScale = 0.045;
+      this.groundMat.color.setHex(0x9e7a58);
+      this.groundMat.roughness = 0.64;
+      this.groundMat.metalness = 0.04;
+      this.groundMat.envMapIntensity = 0.38;
       this.groundMat.needsUpdate = true;
 
       this.stageHalo.visible = false;
       this.gridHelper.visible = false;
       this.dustPoints.visible = true;
-      this.dustMat.color.setHex(0xfde68a);
-      this.dustMat.opacity = 0.32;
+      this.dustMat.color.setHex(0xfcd34d);
+      this.dustMat.opacity = 0.22;
 
-      // 溫潤手工烤漆實木骨牌質感
-      this.dominoMaterial.roughness = 0.34;
+      // 溫潤霧光手工烤漆木質骨牌
+      this.dominoMaterial.roughness = 0.38;
       this.dominoMaterial.metalness = 0.02;
-      this.dominoMaterial.clearcoat = 0.42;
-      this.dominoMaterial.clearcoatRoughness = 0.24;
-      this.dominoMaterial.envMapIntensity = 0.88;
+      this.dominoMaterial.clearcoat = 0.30;
+      this.dominoMaterial.clearcoatRoughness = 0.28;
+      this.dominoMaterial.envMapIntensity = 0.45;
 
-      this.hemiLight.color.setHex(0xfff1d6);
-      this.hemiLight.groundColor.setHex(0x3b2314);
-      this.hemiLight.intensity = 0.82;
-      this.dirLight.color.setHex(0xffedd5);
-      this.dirLight.intensity = 1.65;
-      this.rimLightA.intensity = 0.26;
-      this.rimLightB.intensity = 0.24;
-      this.renderer.toneMappingExposure = 1.12;
+      this.hemiLight.color.setHex(0xfde68a);
+      this.hemiLight.groundColor.setHex(0x27150a);
+      this.hemiLight.intensity = 0.32;
+      this.dirLight.color.setHex(0xffdfb8);
+      this.dirLight.intensity = 1.28;
+      this.rimLightA.intensity = 0.16;
+      this.rimLightB.intensity = 0.14;
+      this.renderer.toneMappingExposure = 0.85;
+    }
+
+    // 切換舞臺主題後重新維持目前選取的骨牌質感款式
+    if (this.dominoStyle && this.dominoMaterial) {
+      this.applyDominoStyle(this.dominoStyle);
     }
   }
 
